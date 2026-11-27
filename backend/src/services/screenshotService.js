@@ -22,17 +22,3 @@ export const listScreenshotsByUser = async (userId, days = 7) => {
   if (error) throw error;
   return data;
 };
-
-export const deleteOldScreenshots = async (days = 7) => {
-  const bucket = process.env.SUPABASE_BUCKET || 'screenshots';
-  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-  const { data, error } = await supabase.from('screenshots').select('id,user_id,image_url,timestamp:created_at,storage_path').lt('created_at', cutoff);
-  if (error) throw error;
-  for (const s of data) {
-    if (s.storage_path) {
-      await supabase.storage.from(bucket).remove([s.storage_path]);
-    }
-    await supabase.from('screenshots').delete().eq('id', s.id);
-  }
-  return data.length;
-};

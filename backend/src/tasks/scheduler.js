@@ -1,11 +1,11 @@
-import cron from 'node-cron';
-import { cleanupOldScreenshots } from '../services/cleanupService.js';
+import { runCleanupIfDue } from '../services/cleanupService.js';
 
+// Render's free plan sleeps the server when idle, so a fixed-time cron job (e.g. 3 AM) may never fire.
+// Instead: clean up as soon as the server starts (every wake-up is a fresh start), then re-check
+// every hour and run again once 24 hours have passed. Incoming requests also trigger the check
+// (see server.js), so a server that wakes and stays busy is covered too.
 export const startSchedulers = () => {
-  // Schedule to run every day at 3:00 AM
-  cron.schedule('0 3 * * *', async () => {
-    await cleanupOldScreenshots();
-  });
-
-  console.log('Cleanup scheduler started. Will run every day at 3:00 AM.');
+  runCleanupIfDue();
+  setInterval(runCleanupIfDue, 60 * 60 * 1000).unref();
+  console.log('Cleanup scheduler started: runs on startup and every 24 hours.');
 };
