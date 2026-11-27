@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "seed:admin": "node src/utils/seedAdmin.js",
+    "reset:password": "node src/utils/resetPassword.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.45.4",

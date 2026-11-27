@@ -7,12 +7,10 @@ const router = Router();
 
 router.get('/', authenticate, requireRole('admin'), async (req, res, next) => {
   try {
-    console.log('API HIT: GET /api/users');
-    console.log('Request user role:', req.user.role);
-
+    // Never select password_hash here: this list is sent to the browser.
     const { data, error } = await supabase
       .from('users')
-      .select('*')
+      .select('id,email,name,role,status,last_seen')
       .order('name', { ascending: true });
 
     if (error) {
@@ -20,7 +18,6 @@ router.get('/', authenticate, requireRole('admin'), async (req, res, next) => {
       return res.status(500).json({ error: 'Failed to fetch users from database.', details: error.message });
     }
 
-    console.log('Users fetched from Supabase:', data);
     res.json(data || []);
   } catch (err) {
     console.error('Error in /api/users route:', err);
@@ -31,7 +28,10 @@ router.get('/', authenticate, requireRole('admin'), async (req, res, next) => {
 router.get('/:id', authenticate, async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { data, error } = await supabase.from('users').select('id,email,name,role').eq('id', id).limit(1).maybeSingle();
+    if (req.user.role !== 'admin' && req.user.sub !== id) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    const { data, error } = await supabase.from('users').select('id,email,name,role,status,last_seen').eq('id', id).limit(1).maybeSingle();
     if (error) throw error;
     if (!data) return res.status(404).json({ error: 'Not found' });
     res.json(data);
