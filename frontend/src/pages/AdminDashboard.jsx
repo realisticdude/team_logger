@@ -79,7 +79,9 @@ export default function AdminDashboard() {
       
       if (!res.ok) {
         if (res.status === 401) {
+          // Clear both keys; leaving the saved user in place caused an endless reload loop.
           localStorage.removeItem('team-logger-token');
+          localStorage.removeItem('team-logger-auth');
           window.location.reload();
         }
         return;
@@ -354,14 +356,14 @@ export default function AdminDashboard() {
                         className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${
                           user.status === 'online'
                             ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                            : user.status === 'inactive'
+                            : user.status === 'idle'
                             ? 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400'
                             : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
                         }`}
                       >
                         <span
                           className={`w-2 h-2 rounded-full ${
-                            user.status === 'online' ? 'bg-green-500 dark:bg-green-400' : user.status === 'inactive' ? 'bg-yellow-500 dark:bg-yellow-400' : 'bg-gray-400 dark:bg-gray-500'
+                            user.status === 'online' ? 'bg-green-500 dark:bg-green-400' : user.status === 'idle' ? 'bg-yellow-500 dark:bg-yellow-400' : 'bg-gray-400 dark:bg-gray-500'
                           }`}
                         />
                         {user.status.charAt(0).toUpperCase() + user.status.slice(1)}
@@ -427,12 +429,12 @@ export default function AdminDashboard() {
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
                         user.status === 'online'
                           ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                          : user.status === 'inactive'
+                          : user.status === 'idle'
                           ? 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400'
                           : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
                       }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${user.status === 'online' ? 'bg-green-500' : user.status === 'inactive' ? 'bg-yellow-500' : 'bg-gray-400'}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${user.status === 'online' ? 'bg-green-500' : user.status === 'idle' ? 'bg-yellow-500' : 'bg-gray-400'}`} />
                       {user.status.charAt(0).toUpperCase() + user.status.slice(1)}
                     </span>
                   </div>

@@ -1,4 +1,4 @@
-import { RouterProvider, createBrowserRouter, Navigate } from 'react-router';
+import { RouterProvider, createHashRouter, Navigate } from 'react-router';
 import Layout from './components/layout/Layout.jsx';
 import AdminDashboard from './pages/AdminDashboard.jsx';
 import UserDashboard from './pages/UserDashboard.jsx';
@@ -33,7 +33,8 @@ function DashboardRouter() {
   }
 }
 
-const router = createBrowserRouter([
+// Hash routing works when the packaged Electron app loads index.html from a file:// path.
+const router = createHashRouter([
   {
     path: '/login',
     Component: Login,

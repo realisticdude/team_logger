@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useParams, Link } from 'react-router';
 import { ArrowLeft, Clock, Activity, Calendar, Shield } from 'lucide-react';
-import { formatTime } from '../services/api.js';
+import { formatTime, isUserOnline } from '../services/api.js';
 import { Button } from '../components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 
@@ -36,7 +36,7 @@ export default function UserDetail() {
           });
           if (r.ok) {
             const d = await r.json();
-            setMetrics({ todayTime: d.timeTracked, productivity: d.productivity, screenshotsCount: metrics.screenshotsCount });
+            setMetrics((prev) => ({ ...prev, todayTime: d.timeTracked, productivity: d.productivity }));
             setActivity(Array.isArray(d.timeline) ? d.timeline : []);
           }
         };
@@ -79,7 +79,7 @@ export default function UserDetail() {
     }
   }, [screenshots, timeFilter]);
 
-  const isActive = user?.status === 'active';
+  const isActive = isUserOnline(user);
 
   const activeTime = activity.filter((s) => s.status === 'active').reduce((sum, s) => sum + (s.duration || 0), 0);
   const idleTime = activity.filter((s) => s.status === 'idle').reduce((sum, s) => sum + (s.duration || 0), 0);

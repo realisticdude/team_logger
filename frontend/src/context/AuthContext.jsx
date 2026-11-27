@@ -2,11 +2,6 @@ import { createContext, useContext, useState, useEffect } from 'react';
 
 const AuthContext = createContext(undefined);
 
-const MOCK_USERS = {
-  admin: { email: 'admin@teamlogger.com', password: 'admin123', name: 'Admin User', role: 'admin' },
-  user: { email: 'user@teamlogger.com', password: 'user123', name: 'John Doe', role: 'user', userId: '1' },
-};
-
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     const saved = localStorage.getItem('team-logger-auth');
@@ -45,6 +40,8 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    // Removing the token is what tells the Electron app to stop capturing screenshots.
+    localStorage.removeItem('team-logger-token');
     setUser(null);
   };
 

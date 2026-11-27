@@ -1,15 +1,16 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Clock, Activity, Calendar, Camera, AlertCircle } from 'lucide-react';
-import { formatTime } from '../services/api.js';
+import { formatTime, isUserOnline } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 
 export default function UserDashboard() {
-  const { user: authUser } = useAuth();
+  const { user: authUser, logout } = useAuth();
   const [timeFilter, setTimeFilter] = useState('today');
   const [screenshots, setScreenshots] = useState([]);
   const [metrics, setMetrics] = useState({ todayTime: 0, productivity: 0 });
   const [activityTimeline, setActivityTimeline] = useState([]);
+  const [presence, setPresence] = useState(null);
   const [error, setError] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
 
@@ -38,6 +39,19 @@ export default function UserDashboard() {
         const baseUrl = import.meta.env.VITE_API_URL || 'https://team-logger.onrender.com';
         const token = localStorage.getItem('team-logger-token');
         if (!token || !authUser?.id) return;
+
+        // Fetch online status (last_seen is updated by the desktop app's heartbeat)
+        const uRes = await fetch(`${baseUrl}/api/users/${authUser.id}`, {
+          headers: { 'Authorization': `Bearer ${token}` },
+        });
+        if (uRes.status === 401) {
+          // Session expired: log out (also clears the token so Electron stops tracking).
+          logout();
+          return;
+        }
+        if (uRes.ok) {
+          setPresence(await uRes.json());
+        }
 
         // Fetch metrics
         const mRes = await fetch(`${baseUrl}/api/users/${authUser.id}/metrics`, {
@@ -90,7 +104,7 @@ export default function UserDashboard() {
     }
   }, [screenshots, timeFilter]);
 
-  const isActive = authUser?.status === 'active';
+  const isActive = isUserOnline(presence);
 
   const activeTime = activityTimeline.filter((s) => s.status === 'active').reduce((sum, s) => sum + (s.duration || 0), 0);
   const idleTime = activityTimeline.filter((s) => s.status === 'idle').reduce((sum, s) => sum + (s.duration || 0), 0);

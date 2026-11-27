@@ -62,6 +62,12 @@ export const generateScreenshots = (userId, days = 1) => {
   return screenshots.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
 };
 
+// A user counts as online if the desktop app sent a heartbeat in the last 5 minutes.
+export const isUserOnline = (user) => {
+  if (!user?.last_seen) return false;
+  return Date.now() - new Date(user.last_seen).getTime() < 5 * 60 * 1000;
+};
+
 export const formatTime = (minutes) => {
   if (typeof minutes !== 'number' || isNaN(minutes)) return '0h 0m';
   const hours = Math.floor(minutes / 60);
