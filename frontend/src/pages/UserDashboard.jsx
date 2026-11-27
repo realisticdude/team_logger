@@ -250,7 +250,11 @@ export default function UserDashboard() {
                     <div className="absolute inset-0 bg-red-400 dark:bg-red-500 opacity-20" />
 
                     {activityTimeline.map((segment, index) => {
-                      const timeStr = segment.time || '00:00';
+                      // Prefer the ISO timestamp so the bar uses the viewer's local time,
+                      // whatever timezone the server runs in.
+                      const timeStr = segment.timestamp
+                        ? new Date(segment.timestamp).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+                        : (segment.time || '00:00');
                       const startMinutes = getMinutes(timeStr);
                       
                       // Calculate position relative to the fixed range
@@ -343,7 +347,7 @@ export default function UserDashboard() {
 
       {selectedImage && (
         <div 
-          className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4"
+          className="fixed inset-0 bg-black/75 flex items-center justify-center z-50 p-4"
           onClick={() => setSelectedImage(null)}
         >
           <img 
