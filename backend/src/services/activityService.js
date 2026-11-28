@@ -13,12 +13,16 @@ const formatTime = (minutes) => {
   return `${h}h ${m > 0 ? `${m}m` : ''}`.trim();
 };
 
-// Heartbeat statuses sent by the desktop app:
-//   active / idle -> timer running (idle = no keyboard/mouse for 5 min); counted in activity time
-//   away          -> app open, timer stopped; presence only, never counted as active time
-//   offline       -> app is quitting or the user logged out; presence only
-// users.status values shown in the UI: online | idle | away | offline
-const PRESENCE = { active: 'online', idle: 'idle', away: 'away', offline: 'offline' };
+// Heartbeat statuses sent by the desktop app (every 30s while it is open):
+//   active / idle -> timer running (idle = no keyboard/mouse for 5+ min). Requires tracking=true.
+//   break         -> employee pressed Stop -> "Take a break". Shown grey in the timeline.
+//   away          -> app open, timer stopped. Logged as idle so total time keeps growing
+//                    (idle before the first Start of the day is not counted).
+//   offline       -> app quitting / user logged out. Presence only.
+// users.status (presence shown in the UI): online | idle | break | away | offline
+const PRESENCE = { active: 'online', idle: 'idle', break: 'break', away: 'away', offline: 'offline' };
+// What each heartbeat adds to the activity log (the source of the timeline and all totals).
+const LOGGED_AS = { active: 'active', idle: 'idle', break: 'break', away: 'idle' };
 
 export const recordHeartbeat = async (userId, status = 'active', tracking = false) => {
   // Desktop builds from before the Start/Stop button don't send `tracking` and start tracking
@@ -39,11 +43,12 @@ export const recordHeartbeat = async (userId, status = 'active', tracking = fals
     .eq('id', userId);
   if (userError) console.error('Error updating user presence:', userError.message);
 
-  // 2. Only timer heartbeats go into the activity log (this is what active/total time is built from).
-  if (status === 'active' || status === 'idle') {
+  // 2. Activity log (offline is presence only)
+  const logged = LOGGED_AS[status];
+  if (logged) {
     const { error } = await supabase
       .from('activity_logs')
-      .insert({ user_id: userId, status, timestamp: now });
+      .insert({ user_id: userId, status: logged, timestamp: now });
     if (error) console.error('Error logging activity heartbeat:', error.message);
   }
   return { ignored: false };
@@ -67,18 +72,8 @@ export const getActivityToday = async (userId) => {
     .order('timestamp', { ascending: true });
 
   if (!logError && heartbeats && heartbeats.length > 0) {
-    const activeHeartbeats = heartbeats.filter(h => h.status === 'active').length;
-    const idleHeartbeats = heartbeats.filter(h => h.status === 'idle').length;
-    
-    // Each heartbeat is approximately 30 seconds
-    const activeMinutes = Math.round(activeHeartbeats * 0.5);
-    const idleMinutes = Math.round(idleHeartbeats * 0.5);
-    
-    // Productivity = Active Time / (Active Time + Idle Time) * 100
-    const totalMinutes = activeMinutes + idleMinutes;
-    const productivity = totalMinutes > 0 ? Math.round((activeMinutes / totalMinutes) * 100) : 0;
-
-    // Build Activity Timeline from heartbeats
+    // Build segments from heartbeats (~30s each). A gap of more than 2 minutes (app closed,
+    // PC asleep, no network) becomes idle, or break if the employee was on a break on both sides.
     const timeline = [];
     let currentSegment = null;
 
@@ -86,24 +81,20 @@ export const getActivityToday = async (userId) => {
       const hb = heartbeats[i];
       const hbDate = new Date(hb.timestamp);
       const time = toHourMinute(hbDate);
-      
-      // Check for gap between heartbeats (each heartbeat is ~30s)
+
       if (i > 0) {
-        const prevTimestamp = new Date(heartbeats[i - 1].timestamp);
-        const currentTimestamp = new Date(hb.timestamp);
-        const gapMinutes = (currentTimestamp - prevTimestamp) / (1000 * 60);
-        
-        // If gap is significant (> 2 minutes), insert an idle segment
+        const prev = heartbeats[i - 1];
+        const prevTimestamp = new Date(prev.timestamp);
+        const gapMinutes = (hbDate - prevTimestamp) / (1000 * 60);
+
         if (gapMinutes > 2) {
-          if (currentSegment) {
-            timeline.push(currentSegment);
-          }
-          const idleStartDate = new Date(prevTimestamp.getTime() + 30000);
+          if (currentSegment) timeline.push(currentSegment);
+          const gapStartDate = new Date(prevTimestamp.getTime() + 30000);
           timeline.push({
-            time: toHourMinute(idleStartDate),
-            timestamp: idleStartDate.toISOString(),
-            status: 'idle',
-            duration: Math.round(gapMinutes - 0.5)
+            time: toHourMinute(gapStartDate),
+            timestamp: gapStartDate.toISOString(),
+            status: prev.status === 'break' && hb.status === 'break' ? 'break' : 'idle',
+            duration: gapMinutes - 0.5,
           });
           currentSegment = { time, timestamp: hbDate.toISOString(), status: hb.status, duration: 0.5 };
           continue;
@@ -111,9 +102,7 @@ export const getActivityToday = async (userId) => {
       }
 
       if (!currentSegment || currentSegment.status !== hb.status) {
-        if (currentSegment) {
-          timeline.push(currentSegment);
-        }
+        if (currentSegment) timeline.push(currentSegment);
         currentSegment = { time, timestamp: hbDate.toISOString(), status: hb.status, duration: 0.5 };
       } else {
         currentSegment.duration += 0.5;
@@ -121,18 +110,35 @@ export const getActivityToday = async (userId) => {
     }
     if (currentSegment) timeline.push(currentSegment);
 
-    // Re-calculate active and idle minutes from the final timeline to ensure consistency
-    const totalActiveMinutes = timeline.filter(s => s.status === 'active').reduce((sum, s) => sum + s.duration, 0);
-    const totalIdleMinutes = timeline.filter(s => s.status === 'idle').reduce((sum, s) => sum + s.duration, 0);
-    
-    // Total tracked time is everything recorded today (active + explicit idle gaps)
-    const finalTotalMinutes = totalActiveMinutes + totalIdleMinutes;
-    const finalProductivity = finalTotalMinutes > 0 ? Math.round((totalActiveMinutes / finalTotalMinutes) * 100) : 0;
+    // Merge neighbouring segments of the same kind (e.g. break | gap during break | break).
+    for (let i = timeline.length - 1; i > 0; i--) {
+      if (timeline[i].status === timeline[i - 1].status) {
+        timeline[i - 1].duration += timeline[i].duration;
+        timeline.splice(i, 1);
+      }
+    }
+
+    // The working day starts at the first Start: drop idle/break recorded before it
+    // (e.g. the app was opened at 9:00 but the timer started at 9:30).
+    const firstActive = timeline.findIndex((s) => s.status === 'active');
+    const day = firstActive === -1 ? [] : timeline.slice(firstActive);
+
+    const sum = (status) => day.filter((s) => s.status === status).reduce((t, s) => t + s.duration, 0);
+    const activeMinutes = sum('active');
+    const idleMinutes = sum('idle');
+    const breakMinutes = sum('break');
+    // Breaks don't lower productivity: it is active time out of active + idle.
+    const productivity = activeMinutes + idleMinutes > 0
+      ? Math.round((activeMinutes / (activeMinutes + idleMinutes)) * 100)
+      : 0;
 
     return {
-      timeTracked: Math.round(totalActiveMinutes),
-      productivity: finalProductivity,
-      timeline: timeline.map(s => ({ ...s, duration: Math.round(s.duration) })),
+      timeTracked: Math.round(activeMinutes),
+      idleMinutes: Math.round(idleMinutes),
+      breakMinutes: Math.round(breakMinutes),
+      totalMinutes: Math.round(activeMinutes + idleMinutes + breakMinutes),
+      productivity,
+      timeline: day.map((s) => ({ ...s, duration: Math.round(s.duration) })),
     };
   }
 
