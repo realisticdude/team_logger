@@ -56,7 +56,6 @@ function createWindow() {
     const indexPath = path.join(__dirname, '../frontend/dist/index.html');
     console.log('Loading index.html from:', indexPath);
     mainWindow.loadFile(indexPath);
-    mainWindow.webContents.openDevTools();
   }
 
   // Poll localStorage for token to start screenshot service

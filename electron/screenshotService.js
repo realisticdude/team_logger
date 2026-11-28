@@ -23,6 +23,16 @@ const IDLE_THRESHOLD_SECONDS = 5 * 60; // 5 minutes
 
 console.log('Backend URL set to:', BACKEND_URL);
 
+// An expired or invalid token can never succeed, so stop capturing until the user logs in again
+// (main.js restarts the service when the stored token changes).
+const stopIfUnauthorized = (error) => {
+  if (error?.response?.status === 401 && authToken) {
+    console.log('Token rejected by server (401). Stopping screenshot service until next login.');
+    stopScreenshotService();
+    authToken = null;
+  }
+};
+
 const sendHeartbeat = async () => {
   if (!authToken) return;
   
@@ -36,6 +46,7 @@ const sendHeartbeat = async () => {
     });
   } catch (error) {
     console.error('Heartbeat failed:', error.message);
+    stopIfUnauthorized(error);
   }
 };
 
@@ -53,7 +64,8 @@ const captureAndUpload = async () => {
     console.log("Target path:", filepath);
     console.log("Directory exists:", fs.existsSync(path.dirname(filepath)));
     
-    await screenshot({ filename: filepath });
+    // format must match the .png filename; the library defaults to JPEG otherwise.
+    await screenshot({ filename: filepath, format: 'png' });
     console.log("Screenshot captured successfully");
 
     const form = new FormData();
@@ -78,6 +90,7 @@ const captureAndUpload = async () => {
       console.error('File not found error (likely capture failed):', error.message);
     } else if (error.response) {
       console.error('API Error:', error.response.status, error.response.data);
+      stopIfUnauthorized(error);
     } else {
       console.error('General Error:', error.message);
       if (error.stack) console.error(error.stack);
