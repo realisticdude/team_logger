@@ -40,7 +40,8 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
-    // Removing the token is what tells the Electron app to stop capturing screenshots.
+    // Stop the desktop work timer (heartbeats + screenshots) before the token goes away.
+    window.electronAPI?.stopTimer?.();
     localStorage.removeItem('team-logger-token');
     setUser(null);
   };

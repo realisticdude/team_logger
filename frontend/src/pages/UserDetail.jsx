@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useParams, Link } from 'react-router';
 import { ArrowLeft, Clock, Activity, Calendar, Shield } from 'lucide-react';
-import { formatTime, isUserOnline } from '../services/api.js';
+import { formatTime, getPresence, PRESENCE_LABELS, PRESENCE_STYLES } from '../services/api.js';
 import { Button } from '../components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 
@@ -56,6 +56,9 @@ export default function UserDetail() {
       } catch {}
     };
     loadUser();
+    // Refresh presence, activity and screenshots every 30s (matches the admin dashboard).
+    const interval = setInterval(loadUser, 30000);
+    return () => clearInterval(interval);
   }, [userId]);
 
   const filteredScreenshots = useMemo(() => {
@@ -79,7 +82,8 @@ export default function UserDetail() {
     }
   }, [screenshots, timeFilter]);
 
-  const isActive = isUserOnline(user);
+  const presence = getPresence(user);
+  const isActive = presence === 'online';
 
   const activeTime = activity.filter((s) => s.status === 'active').reduce((sum, s) => sum + (s.duration || 0), 0);
   const idleTime = activity.filter((s) => s.status === 'idle').reduce((sum, s) => sum + (s.duration || 0), 0);
@@ -102,7 +106,7 @@ export default function UserDetail() {
       </Link>
 
       <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 md:p-6 mb-4 md:mb-6">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3 md:gap-4">
             <div className="w-12 h-12 md:w-16 md:h-16 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 flex items-center justify-center text-lg md:text-xl font-medium flex-shrink-0">
               {avatarContent}
@@ -112,6 +116,12 @@ export default function UserDetail() {
               <p className="text-sm md:text-base text-gray-500 dark:text-gray-400">{user?.email ?? '—'}</p>
             </div>
           </div>
+          {user && (
+            <span className={`inline-flex items-center gap-1.5 px-3 md:px-4 py-2 rounded-full font-medium text-sm ${PRESENCE_STYLES[presence].badge}`}>
+              <span className={`w-2 md:w-2.5 h-2 md:h-2.5 rounded-full ${PRESENCE_STYLES[presence].dot}`} />
+              {PRESENCE_LABELS[presence]}
+            </span>
+          )}
         </div>
       </div>
 

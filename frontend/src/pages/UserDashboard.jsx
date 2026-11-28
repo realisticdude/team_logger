@@ -1,8 +1,9 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Clock, Activity, Calendar, Camera, AlertCircle } from 'lucide-react';
-import { formatTime, isUserOnline } from '../services/api.js';
+import { formatTime, getPresence, PRESENCE_LABELS, PRESENCE_STYLES } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
+import WorkTimer, { useTimerStatus } from '../components/WorkTimer.jsx';
 
 export default function UserDashboard() {
   const { user: authUser, logout } = useAuth();
@@ -27,7 +28,9 @@ export default function UserDashboard() {
 
         if (res.ok) {
           const data = await res.json();
-          setScreenshots(data);
+          setScreenshots(Array.isArray(data) ? data : []);
+        } else {
+          console.error('Failed to fetch screenshots:', res.status, await res.text().catch(() => ''));
         }
       } catch (err) {
         setError(err.message);
@@ -75,11 +78,16 @@ export default function UserDashboard() {
       }
     };
 
-    fetchScreenshots();
-    fetchActivityData();
-    
-    // Refresh activity every minute
-    const interval = setInterval(fetchActivityData, 60000);
+    const refresh = () => {
+      fetchScreenshots();
+      fetchActivityData();
+    };
+    refresh();
+
+    // Refresh screenshots and activity every 30s (matches the admin view). The desktop app
+    // uploads its first screenshot right after the timer starts, i.e. after this page loaded,
+    // so a one-time fetch on mount would never show it.
+    const interval = setInterval(refresh, 30000);
     return () => clearInterval(interval);
   }, [authUser?.id]);
 
@@ -104,7 +112,10 @@ export default function UserDashboard() {
     }
   }, [screenshots, timeFilter]);
 
-  const isActive = isUserOnline(presence);
+  // In the desktop app the badge follows the local timer instantly (running = Active Now,
+  // stopped = Away); in a browser it uses the server's presence.
+  const { isDesktop, status: timerStatus } = useTimerStatus();
+  const myPresence = isDesktop ? (timerStatus.running ? 'online' : 'away') : getPresence(presence);
 
   const activeTime = activityTimeline.filter((s) => s.status === 'active').reduce((sum, s) => sum + (s.duration || 0), 0);
   const idleTime = activityTimeline.filter((s) => s.status === 'idle').reduce((sum, s) => sum + (s.duration || 0), 0);
@@ -124,6 +135,8 @@ export default function UserDashboard() {
         <p className="text-sm md:text-base text-gray-500 dark:text-gray-400">Track your activity and productivity</p>
       </div>
 
+      <WorkTimer />
+
       <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4 md:p-6 mb-6 md:mb-8">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-3 md:gap-4">
@@ -136,18 +149,10 @@ export default function UserDashboard() {
             </div>
           </div>
           <span
-            className={`inline-flex items-center gap-1.5 px-3 md:px-4 py-2 rounded-full font-medium text-sm ${
-              isActive
-                ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
-            }`}
+            className={`inline-flex items-center gap-1.5 px-3 md:px-4 py-2 rounded-full font-medium text-sm ${PRESENCE_STYLES[myPresence].badge}`}
           >
-            <span
-              className={`w-2 md:w-2.5 h-2 md:h-2.5 rounded-full ${
-                isActive ? 'bg-green-500 dark:bg-green-400' : 'bg-gray-400 dark:bg-gray-500'
-              }`}
-            />
-            {isActive ? 'Active Now' : 'Offline'}
+            <span className={`w-2 md:w-2.5 h-2 md:h-2.5 rounded-full ${PRESENCE_STYLES[myPresence].dot}`} />
+            {PRESENCE_LABELS[myPresence]}
           </span>
         </div>
 
@@ -319,7 +324,7 @@ export default function UserDashboard() {
             </div>
             <h3 className="text-base md:text-lg font-medium text-gray-900 dark:text-white mb-2">No screenshots yet</h3>
             <p className="text-sm md:text-base text-gray-500 dark:text-gray-400">
-              {isActive ? 'Screenshots will appear here as they are captured.' : 'No screenshots available'}
+              {myPresence === 'online' ? 'Screenshots will appear here as they are captured.' : 'No screenshots available'}
             </p>
           </div>
         ) : (

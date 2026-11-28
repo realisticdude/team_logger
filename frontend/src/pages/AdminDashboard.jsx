@@ -1,7 +1,7 @@
 import { useState,useEffect } from 'react';
 import { Link } from 'react-router';
 import { Search, UserPlus, Trash2, AlertCircle } from 'lucide-react';
-import { formatTime } from '../services/api.js';
+import { formatTime, getPresence, PRESENCE_STYLES } from '../services/api.js';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from '../components/ui/select';
@@ -93,9 +93,9 @@ export default function AdminDashboard() {
       let mapped;
       setUsers(prevUsers => {
         mapped = data.map((u) => {
-          const lastSeen = u.last_seen ? new Date(u.last_seen) : null;
-          const isRecent = lastSeen && (new Date() - lastSeen) < 5 * 60 * 1000;
-          const status = isRecent ? (u.status === 'idle' ? 'idle' : 'online') : 'offline';
+          // online = timer running, idle = timer running but no input, away = app open & timer
+          // stopped, offline = app closed (see getPresence)
+          const status = getPresence(u);
           const existingUser = prevUsers.find(p => p.id === u.id);
 
           return {
@@ -191,7 +191,9 @@ export default function AdminDashboard() {
     }
   };
 
-  const onlineUsers = users.filter((u) => u.status === 'online').length;
+  const onlineUsers = users.filter((u) => u.status === 'online' || u.status === 'idle').length;
+  const awayUsers = users.filter((u) => u.status === 'away').length;
+  const offlineUsers = users.length - onlineUsers - awayUsers;
 
   return (
     <div className="p-4 md:p-6 lg:p-8">
@@ -200,7 +202,7 @@ export default function AdminDashboard() {
         <p className="text-sm md:text-base text-gray-500 dark:text-gray-400">Monitor your team's activity and productivity</p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 mb-6 md:mb-8">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-6 md:mb-8">
         <div className="bg-white dark:bg-gray-800 rounded-xl p-4 md:p-6 border border-gray-200 dark:border-gray-700">
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Total Users</p>
           <p className="text-2xl md:text-3xl font-semibold text-gray-900 dark:text-white">{users.length}</p>
@@ -209,12 +211,17 @@ export default function AdminDashboard() {
         <div className="bg-white dark:bg-gray-800 rounded-xl p-4 md:p-6 border border-gray-200 dark:border-gray-700">
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Active Now</p>
           <p className="text-2xl md:text-3xl font-semibold text-green-600 dark:text-green-500">{onlineUsers}</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Currently working</p>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Timer running</p>
         </div>
-        <div className="bg-white dark:bg-gray-800 rounded-xl p-4 md:p-6 border border-gray-200 dark:border-gray-700 sm:col-span-2 lg:col-span-1">
+        <div className="bg-white dark:bg-gray-800 rounded-xl p-4 md:p-6 border border-gray-200 dark:border-gray-700">
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Away</p>
+          <p className="text-2xl md:text-3xl font-semibold text-orange-500 dark:text-orange-400">{awayUsers}</p>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">App open, timer stopped</p>
+        </div>
+        <div className="bg-white dark:bg-gray-800 rounded-xl p-4 md:p-6 border border-gray-200 dark:border-gray-700">
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Offline</p>
-          <p className="text-2xl md:text-3xl font-semibold text-gray-400 dark:text-gray-500">{users.length - onlineUsers}</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">Not active today</p>
+          <p className="text-2xl md:text-3xl font-semibold text-gray-400 dark:text-gray-500">{offlineUsers}</p>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">App closed</p>
         </div>
       </div>
 
@@ -353,19 +360,9 @@ export default function AdminDashboard() {
                     </td>
                     <td className="px-6 py-4">
                       <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${
-                          user.status === 'online'
-                            ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                            : user.status === 'idle'
-                            ? 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400'
-                            : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
-                        }`}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium ${PRESENCE_STYLES[user.status].badge}`}
                       >
-                        <span
-                          className={`w-2 h-2 rounded-full ${
-                            user.status === 'online' ? 'bg-green-500 dark:bg-green-400' : user.status === 'idle' ? 'bg-yellow-500 dark:bg-yellow-400' : 'bg-gray-400 dark:bg-gray-500'
-                          }`}
-                        />
+                        <span className={`w-2 h-2 rounded-full ${PRESENCE_STYLES[user.status].dot}`} />
                         {user.status.charAt(0).toUpperCase() + user.status.slice(1)}
                       </span>
                     </td>
@@ -426,15 +423,9 @@ export default function AdminDashboard() {
                       <p className="text-sm text-gray-500 dark:text-gray-400">{user.email}</p>
                     </div>
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${
-                        user.status === 'online'
-                          ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-                          : user.status === 'idle'
-                          ? 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400'
-                          : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
-                      }`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${PRESENCE_STYLES[user.status].badge}`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${user.status === 'online' ? 'bg-green-500' : user.status === 'idle' ? 'bg-yellow-500' : 'bg-gray-400'}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${PRESENCE_STYLES[user.status].dot}`} />
                       {user.status.charAt(0).toUpperCase() + user.status.slice(1)}
                     </span>
                   </div>

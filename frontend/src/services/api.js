@@ -62,10 +62,24 @@ export const generateScreenshots = (userId, days = 1) => {
   return screenshots.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
 };
 
-// A user counts as online if the desktop app sent a heartbeat in the last 5 minutes.
-export const isUserOnline = (user) => {
-  if (!user?.last_seen) return false;
-  return Date.now() - new Date(user.last_seen).getTime() < 5 * 60 * 1000;
+// Presence from the desktop app's heartbeats (sent every 30s while the app is open):
+//   online  -> timer running            idle    -> timer running, no input for 5+ min
+//   away    -> app open, timer stopped  offline -> app closed / logged out / no heartbeat for 2 min
+const PRESENCE_TIMEOUT_MS = 2 * 60 * 1000;
+export const getPresence = (user) => {
+  if (!user?.last_seen) return 'offline';
+  if (Date.now() - new Date(user.last_seen).getTime() > PRESENCE_TIMEOUT_MS) return 'offline';
+  return ['online', 'idle', 'away'].includes(user.status) ? user.status : 'offline';
+};
+
+export const PRESENCE_LABELS = { online: 'Active Now', idle: 'Idle', away: 'Away', offline: 'Offline' };
+
+// Tailwind classes per presence: badge background/text and the small dot.
+export const PRESENCE_STYLES = {
+  online: { badge: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400', dot: 'bg-green-500 dark:bg-green-400' },
+  idle: { badge: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400', dot: 'bg-yellow-500 dark:bg-yellow-400' },
+  away: { badge: 'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400', dot: 'bg-orange-500 dark:bg-orange-400' },
+  offline: { badge: 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400', dot: 'bg-gray-400 dark:bg-gray-500' },
 };
 
 export const formatTime = (minutes) => {
