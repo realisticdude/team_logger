@@ -6,9 +6,9 @@ const router = Router();
 
 router.post('/heartbeat', authenticate, async (req, res, next) => {
   try {
-    const { status = 'active' } = req.body;
-    await recordHeartbeat(req.user.sub, status);
-    res.status(200).json({ message: 'Heartbeat recorded' });
+    const { status = 'active', tracking = false } = req.body || {};
+    const result = await recordHeartbeat(req.user.sub, status, tracking === true);
+    res.status(200).json({ message: result.ignored ? 'Heartbeat ignored' : 'Heartbeat recorded' });
   } catch (err) {
     next(err);
   }

@@ -13,24 +13,40 @@ const formatTime = (minutes) => {
   return `${h}h ${m > 0 ? `${m}m` : ''}`.trim();
 };
 
-export const recordHeartbeat = async (userId, status = 'active') => {
-  // 1. Update user's last seen and current status
-  await supabase
-    .from('users')
-    .update({ last_seen: new Date().toISOString(), status: status === 'active' ? 'online' : 'idle' })
-    .eq('id', userId);
+// Heartbeat statuses sent by the desktop app:
+//   active / idle -> timer running (idle = no keyboard/mouse for 5 min); counted in activity time
+//   away          -> app open, timer stopped; presence only, never counted as active time
+//   offline       -> app is quitting or the user logged out; presence only
+// users.status values shown in the UI: online | idle | away | offline
+const PRESENCE = { active: 'online', idle: 'idle', away: 'away', offline: 'offline' };
 
-  // 2. Log activity for historical tracking
-  // We assume a table 'activity_logs' exists with: id, user_id, status, timestamp
-  const { error } = await supabase
-    .from('activity_logs')
-    .insert({ user_id: userId, status, timestamp: new Date().toISOString() });
-    
-  if (error) {
-    // If the table doesn't exist yet, we just log the error and continue
-    // This prevents the whole app from crashing if the DB hasn't been migrated
-    console.error('Error logging activity heartbeat:', error.message);
+export const recordHeartbeat = async (userId, status = 'active', tracking = false) => {
+  // Desktop builds from before the Start/Stop button don't send `tracking` and start tracking
+  // without consent (and a hidden old copy can keep running). Their timer heartbeats are ignored
+  // so they can't add active time.
+  if ((status === 'active' || status === 'idle') && tracking !== true) {
+    return { ignored: true };
   }
+  const presence = PRESENCE[status];
+  if (!presence) return { ignored: true };
+
+  const now = new Date().toISOString();
+
+  // 1. Update last seen + current presence
+  const { error: userError } = await supabase
+    .from('users')
+    .update({ last_seen: now, status: presence })
+    .eq('id', userId);
+  if (userError) console.error('Error updating user presence:', userError.message);
+
+  // 2. Only timer heartbeats go into the activity log (this is what active/total time is built from).
+  if (status === 'active' || status === 'idle') {
+    const { error } = await supabase
+      .from('activity_logs')
+      .insert({ user_id: userId, status, timestamp: now });
+    if (error) console.error('Error logging activity heartbeat:', error.message);
+  }
+  return { ignored: false };
 };
 
 export const updateUserStatus = async (userId, status) => {
