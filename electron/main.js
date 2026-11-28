@@ -10,7 +10,16 @@ let offlineSent = false;   // quit sequence: send 'offline' once, then really qu
 
 // Timer state lives here (main process). Tracking — heartbeats and screenshots — runs ONLY
 // while the employee has pressed "Start Timer"; logging in alone never starts it.
-const timer = { running: false, startedAt: null };
+//   state:          'stopped' | 'running' | 'break'
+//   workedMs:       work time finished before the current run (kept across breaks, reset on Stop)
+//   startedAt:      when the current run started (running only)
+//   breakStartedAt: when the current break started (break only)
+const timer = { state: 'stopped', running: false, workedMs: 0, startedAt: null, breakStartedAt: null };
+const snapshot = () => ({ ...timer });
+const setState = (state) => {
+  timer.state = state;
+  timer.running = state === 'running';
+};
 
 // ---------- Single instance: a second launch focuses the existing window ----------
 const gotLock = app.requestSingleInstanceLock();
@@ -21,9 +30,10 @@ if (!gotLock) {
 }
 
 // ---------- Icons (drawn in code, so there is no image file that can go missing) ----------
-// A filled circle: green while the timer runs, grey while stopped.
-function makeIcon(running, size = 32) {
-  const [r, g, b] = running ? [34, 197, 94] : [107, 114, 128];
+// A filled circle: green while running, amber on a break, grey while stopped.
+const ICON_COLORS = { running: [34, 197, 94], break: [245, 158, 11], stopped: [107, 114, 128] };
+function makeIcon(state, size = 32) {
+  const [r, g, b] = ICON_COLORS[state] || ICON_COLORS.stopped;
   const buf = Buffer.alloc(size * size * 4);
   const c = (size - 1) / 2;
   const radius = size / 2 - 1;
@@ -52,7 +62,7 @@ function showWindow() {
 // ---------- Timer control ----------
 function broadcastTimer() {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('timer:status', { ...timer });
+    mainWindow.webContents.send('timer:status', snapshot());
   }
   updateTray();
 }
@@ -67,33 +77,54 @@ async function readToken() {
 }
 
 async function startTimer() {
-  if (timer.running) return { ...timer };
+  if (timer.state === 'running') return snapshot();
   const token = await readToken();
-  if (!token) return { ...timer, error: 'Please log in first.' };
-  timer.running = true;
+  if (!token) return { ...snapshot(), error: 'Please log in first.' };
+  const resuming = timer.state === 'break';
+  setState('running');
   timer.startedAt = Date.now();
+  timer.breakStartedAt = null;
   screenshotService.startScreenshotService(token);
-  console.log('Timer started.');
+  console.log(resuming ? 'Timer resumed after break.' : 'Timer started.');
   broadcastTimer();
-  return { ...timer };
+  return snapshot();
+}
+
+// Pause work: tracking (screenshots, active time) stops; the break shows grey in the timeline.
+function takeBreak() {
+  if (timer.state !== 'running') return snapshot();
+  screenshotService.stopScreenshotService();
+  timer.workedMs += Date.now() - timer.startedAt;
+  timer.startedAt = null;
+  timer.breakStartedAt = Date.now();
+  setState('break');
+  console.log('Break started.');
+  broadcastTimer();
+  if (lastToken) screenshotService.sendPresence(lastToken, 'break');
+  lastPresenceAt = Date.now();
+  return snapshot();
 }
 
 function stopTimer(reason = 'user') {
-  if (!timer.running) return { ...timer };
-  screenshotService.stopScreenshotService();
-  timer.running = false;
+  if (timer.state === 'stopped') return snapshot();
+  if (timer.state === 'running') screenshotService.stopScreenshotService();
+  setState('stopped');
+  timer.workedMs = 0;
   timer.startedAt = null;
+  timer.breakStartedAt = null;
   console.log(`Timer stopped (${reason}).`);
   broadcastTimer();
   // Still logged in with the app open -> show as Away straight away (not after the next tick).
   if ((reason === 'user' || reason === 'tray') && lastToken) {
     screenshotService.sendPresence(lastToken, 'away');
+    lastPresenceAt = Date.now();
   }
-  return { ...timer };
+  return snapshot();
 }
 
 // ---------- Presence (app open / closed) ----------
 // Timer running  -> the screenshot service sends active/idle heartbeats (counted as work time).
+// On a break     -> 'break' every 30s (grey in the timeline).
 // Timer stopped  -> 'away' every 30s while the app is open and someone is logged in.
 // Logout / quit  -> 'offline' once. If the PC just switches off, the dashboard shows Offline
 //                   after 2 minutes without any heartbeat.
@@ -104,7 +135,7 @@ async function presenceTick() {
   const token = await readToken();
   if (!token) {
     if (lastToken) {
-      if (timer.running) stopTimer('logged out');
+      if (timer.state !== 'stopped') stopTimer('logged out');
       screenshotService.sendPresence(lastToken, 'offline');
       lastToken = null;
     }
@@ -112,23 +143,26 @@ async function presenceTick() {
   }
   const isNewLogin = token !== lastToken;
   lastToken = token;
-  if (timer.running) return;
+  if (timer.state === 'running') return;
   if (isNewLogin || Date.now() - lastPresenceAt >= PRESENCE_EVERY_MS) {
     lastPresenceAt = Date.now();
-    screenshotService.sendPresence(token, 'away');
+    screenshotService.sendPresence(token, timer.state === 'break' ? 'break' : 'away');
   }
 }
 
 // The backend rejected the token (expired/invalid): tracking stopped itself.
 screenshotService.setOnUnauthorized(() => {
-  timer.running = false;
+  setState('stopped');
+  timer.workedMs = 0;
   timer.startedAt = null;
+  timer.breakStartedAt = null;
   broadcastTimer();
 });
 
 ipcMain.handle('timer:start', () => startTimer());
+ipcMain.handle('timer:break', () => takeBreak());
 ipcMain.handle('timer:stop', () => stopTimer('user'));
-ipcMain.handle('timer:status', () => ({ ...timer }));
+ipcMain.handle('timer:status', () => snapshot());
 
 // ---------- Tray ----------
 function formatElapsed(ms) {
@@ -140,19 +174,26 @@ function formatElapsed(ms) {
 
 function updateTray() {
   if (!tray) return;
-  tray.setImage(makeIcon(timer.running, 16));
+  tray.setImage(makeIcon(timer.state, 16));
+  const worked = timer.workedMs + (timer.state === 'running' ? Date.now() - timer.startedAt : 0);
   tray.setToolTip(
-    timer.running
-      ? `Team Logger — timer running (${formatElapsed(Date.now() - timer.startedAt)})`
+    timer.state === 'running'
+      ? `Team Logger — timer running (${formatElapsed(worked)})`
+      : timer.state === 'break'
+      ? `Team Logger — on a break (${formatElapsed(Date.now() - timer.breakStartedAt)})`
       : 'Team Logger — timer stopped'
   );
+  const actions =
+    timer.state === 'running'
+      ? [{ label: 'Take a Break', click: () => takeBreak() }, { label: 'Stop Timer', click: () => stopTimer('tray') }]
+      : timer.state === 'break'
+      ? [{ label: 'Resume Timer', click: () => startTimer() }, { label: 'Stop Timer', click: () => stopTimer('tray') }]
+      : [{ label: 'Start Timer', click: () => startTimer() }];
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Team Logger', click: showWindow },
       { type: 'separator' },
-      timer.running
-        ? { label: 'Stop Timer', click: () => stopTimer('tray') }
-        : { label: 'Start Timer', click: () => startTimer() },
+      ...actions,
       { type: 'separator' },
       { label: 'Quit', click: () => quitApp() },
     ])
@@ -160,12 +201,12 @@ function updateTray() {
 }
 
 function createTray() {
-  tray = new Tray(makeIcon(false, 16));
+  tray = new Tray(makeIcon('stopped', 16));
   tray.on('click', showWindow);
   tray.on('double-click', showWindow);
   updateTray();
   // Keep the tooltip's elapsed time fresh.
-  setInterval(() => timer.running && updateTray(), 60 * 1000).unref?.();
+  setInterval(() => timer.state !== 'stopped' && updateTray(), 60 * 1000).unref?.();
 }
 
 // ---------- Quit ----------
@@ -180,7 +221,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
-    icon: makeIcon(false, 64),
+    icon: makeIcon('stopped', 64),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -196,9 +237,9 @@ function createWindow() {
 
   // Minimise behaves normally: the app stays in the taskbar (it is never hidden).
 
-  // Closing the window: if the timer is running, ask; otherwise quit normally.
+  // Closing the window: if the timer is running or on a break, ask; otherwise quit normally.
   mainWindow.on('close', (event) => {
-    if (isQuitting || !timer.running) {
+    if (isQuitting || timer.state === 'stopped') {
       isQuitting = true;
       stopTimer('quit');
       return;
@@ -210,7 +251,7 @@ function createWindow() {
       defaultId: 0,
       cancelId: 2,
       title: 'Team Logger',
-      message: 'Your timer is still running.',
+      message: timer.state === 'break' ? 'You are on a break.' : 'Your timer is still running.',
       detail: 'Keep it running in the taskbar, or stop the timer and quit Team Logger?',
     });
     if (choice === 0) mainWindow.minimize();
