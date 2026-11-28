@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Clock, Activity, Calendar, Camera, AlertCircle } from 'lucide-react';
-import { formatTime, getPresence, PRESENCE_LABELS, PRESENCE_STYLES } from '../services/api.js';
+import { formatTime, getPresence, PRESENCE_LABELS, PRESENCE_STYLES, SEGMENT_COLORS, segmentColor, sumSegments } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 import WorkTimer, { useTimerStatus } from '../components/WorkTimer.jsx';
@@ -115,18 +115,12 @@ export default function UserDashboard() {
   // In the desktop app the badge follows the local timer instantly (running = Active Now,
   // stopped = Away); in a browser it uses the server's presence.
   const { isDesktop, status: timerStatus } = useTimerStatus();
-  const myPresence = isDesktop ? (timerStatus.running ? 'online' : 'away') : getPresence(presence);
+  const DESKTOP_PRESENCE = { running: 'online', break: 'break', stopped: 'away' };
+  const myPresence = isDesktop ? DESKTOP_PRESENCE[timerStatus.state] || 'away' : getPresence(presence);
 
-  const activeTime = activityTimeline.filter((s) => s.status === 'active').reduce((sum, s) => sum + (s.duration || 0), 0);
-  const idleTime = activityTimeline.filter((s) => s.status === 'idle').reduce((sum, s) => sum + (s.duration || 0), 0);
-  
-  // Calculate display idle time based on productivity if explicit idle segments don't exist
-  // This ensures summary matches the metrics even if gaps weren't explicitly filled
-  const displayIdleTime = idleTime > 0 
-    ? idleTime 
-    : (metrics.productivity < 100 && metrics.todayTime > 0 
-        ? Math.round((metrics.todayTime / (metrics.productivity / 100)) - metrics.todayTime) 
-        : 0);
+  const activeTime = sumSegments(activityTimeline, 'active');
+  const idleTime = sumSegments(activityTimeline, 'idle');
+  const breakTime = sumSegments(activityTimeline, 'break');
 
   return (
     <div className="p-4 md:p-6 lg:p-8">
@@ -218,7 +212,11 @@ export default function UserDashboard() {
           </div>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 md:w-4 md:h-4 bg-red-400 dark:bg-red-500 rounded"></div>
-            <span className="text-gray-600 dark:text-gray-400">Idle: {formatTime(displayIdleTime)}</span>
+            <span className="text-gray-600 dark:text-gray-400">Idle: {formatTime(idleTime)}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className={`w-3 h-3 md:w-4 md:h-4 rounded ${SEGMENT_COLORS.break}`}></div>
+            <span className="text-gray-600 dark:text-gray-400">Break: {formatTime(breakTime)}</span>
           </div>
         </div>
 
@@ -250,9 +248,8 @@ export default function UserDashboard() {
                     <span>00:00</span>
                   </div>
 
-                  <div className="relative h-10 md:h-12 bg-red-400/20 dark:bg-red-500/10 rounded-lg overflow-hidden border border-gray-100 dark:border-gray-700">
-                    {/* Render idle background for the entire range */}
-                    <div className="absolute inset-0 bg-red-400 dark:bg-red-500 opacity-20" />
+                  {/* Neutral background: time with no recording (before start, app closed) is not shown as idle */}
+                  <div className="relative h-10 md:h-12 bg-gray-100 dark:bg-gray-900 rounded-lg overflow-hidden border border-gray-100 dark:border-gray-700">
 
                     {activityTimeline.map((segment, index) => {
                       // Prefer the ISO timestamp so the bar uses the viewer's local time,
@@ -272,7 +269,7 @@ export default function UserDashboard() {
                       return (
                         <div
                           key={index}
-                          className={`absolute top-0 h-full ${segment.status === 'active' ? 'bg-green-500 dark:bg-green-400' : 'bg-red-400 dark:bg-red-500'}`}
+                          className={`absolute top-0 h-full ${segmentColor(segment.status)}`}
                           style={{ 
                             left: `${Math.max(0, left)}%`, 
                             width: `${Math.min(100 - left, width)}%`,

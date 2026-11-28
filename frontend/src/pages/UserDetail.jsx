@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useParams, Link } from 'react-router';
 import { ArrowLeft, Clock, Activity, Calendar, Shield } from 'lucide-react';
-import { formatTime, getPresence, PRESENCE_LABELS, PRESENCE_STYLES } from '../services/api.js';
+import { formatTime, getPresence, PRESENCE_LABELS, PRESENCE_STYLES, SEGMENT_COLORS, segmentColor, sumSegments } from '../services/api.js';
 import { Button } from '../components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 
@@ -85,9 +85,10 @@ export default function UserDetail() {
   const presence = getPresence(user);
   const isActive = presence === 'online';
 
-  const activeTime = activity.filter((s) => s.status === 'active').reduce((sum, s) => sum + (s.duration || 0), 0);
-  const idleTime = activity.filter((s) => s.status === 'idle').reduce((sum, s) => sum + (s.duration || 0), 0);
-  const totalTime = activeTime + idleTime;
+  const activeTime = sumSegments(activity, 'active');
+  const idleTime = sumSegments(activity, 'idle');
+  const breakTime = sumSegments(activity, 'break');
+  const totalTime = activeTime + idleTime + breakTime;
 
   const avatarContent = useMemo(() => {
     if (!user) return '?';
@@ -192,6 +193,10 @@ export default function UserDetail() {
             <div className="w-3 h-3 md:w-4 md:h-4 bg-red-400 dark:bg-red-500 rounded"></div>
             <span className="text-gray-600 dark:text-gray-400">Idle: {formatTime(idleTime)}</span>
           </div>
+          <div className="flex items-center gap-2">
+            <div className={`w-3 h-3 md:w-4 md:h-4 rounded ${SEGMENT_COLORS.break}`}></div>
+            <span className="text-gray-600 dark:text-gray-400">Break: {formatTime(breakTime)}</span>
+          </div>
         </div>
 
         {activity.length === 0 ? (
@@ -259,10 +264,9 @@ export default function UserDetail() {
                     ))}
                   </div>
 
-                  <div className="relative h-10 md:h-12 bg-red-400/10 dark:bg-red-500/5 rounded-lg overflow-hidden border border-gray-100 dark:border-gray-700">
-                    {/* Render idle background for the entire range */}
-                    <div className="absolute inset-0 bg-red-400 dark:bg-red-500 opacity-20" />
-                    
+                  {/* Neutral background: time with no recording (before start, app closed) is not shown as idle */}
+                  <div className="relative h-10 md:h-12 bg-gray-100 dark:bg-gray-900 rounded-lg overflow-hidden border border-gray-100 dark:border-gray-700">
+
                     {timelineData.map((segment, index) => {
                       const startMinutes = getSegmentMinutes(segment);
                       const left = ((startMinutes - dayStart) / dayDuration) * 100;
@@ -278,7 +282,7 @@ export default function UserDetail() {
                       return (
                         <div
                           key={index}
-                          className={`absolute top-0 h-full transition-all duration-300 ${segment.status === 'active' ? 'bg-green-500 dark:bg-green-400' : 'bg-red-400 dark:bg-red-500'}`}
+                          className={`absolute top-0 h-full transition-all duration-300 ${segmentColor(segment.status)}`}
                           style={{ 
                             left: `${Math.max(0, Math.min(100, left))}%`, 
                             width: `${Math.max(0, Math.min(100 - left, width))}%`,

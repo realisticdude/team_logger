@@ -192,7 +192,7 @@ export default function AdminDashboard() {
   };
 
   const onlineUsers = users.filter((u) => u.status === 'online' || u.status === 'idle').length;
-  const awayUsers = users.filter((u) => u.status === 'away').length;
+  const awayUsers = users.filter((u) => u.status === 'away' || u.status === 'break').length;
   const offlineUsers = users.length - onlineUsers - awayUsers;
 
   return (
@@ -216,7 +216,7 @@ export default function AdminDashboard() {
         <div className="bg-white dark:bg-gray-800 rounded-xl p-4 md:p-6 border border-gray-200 dark:border-gray-700">
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Away</p>
           <p className="text-2xl md:text-3xl font-semibold text-orange-500 dark:text-orange-400">{awayUsers}</p>
-          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">App open, timer stopped</p>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">On a break or timer stopped</p>
         </div>
         <div className="bg-white dark:bg-gray-800 rounded-xl p-4 md:p-6 border border-gray-200 dark:border-gray-700">
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">Offline</p>

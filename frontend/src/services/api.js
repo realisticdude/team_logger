@@ -69,15 +69,27 @@ const PRESENCE_TIMEOUT_MS = 2 * 60 * 1000;
 export const getPresence = (user) => {
   if (!user?.last_seen) return 'offline';
   if (Date.now() - new Date(user.last_seen).getTime() > PRESENCE_TIMEOUT_MS) return 'offline';
-  return ['online', 'idle', 'away'].includes(user.status) ? user.status : 'offline';
+  return ['online', 'idle', 'break', 'away'].includes(user.status) ? user.status : 'offline';
 };
 
-export const PRESENCE_LABELS = { online: 'Active Now', idle: 'Idle', away: 'Away', offline: 'Offline' };
+export const PRESENCE_LABELS = { online: 'Active Now', idle: 'Idle', break: 'On Break', away: 'Away', offline: 'Offline' };
+
+// Timeline segment colours: active = working, idle = timer running with no input / stopped with
+// the app open, break = employee pressed "Take a break" (grey).
+export const SEGMENT_COLORS = {
+  active: 'bg-green-500 dark:bg-green-400',
+  idle: 'bg-red-400 dark:bg-red-500',
+  break: 'bg-gray-400 dark:bg-gray-500',
+};
+export const segmentColor = (status) => SEGMENT_COLORS[status] || SEGMENT_COLORS.idle;
+export const sumSegments = (timeline, status) =>
+  (timeline || []).filter((s) => s.status === status).reduce((sum, s) => sum + (s.duration || 0), 0);
 
 // Tailwind classes per presence: badge background/text and the small dot.
 export const PRESENCE_STYLES = {
   online: { badge: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400', dot: 'bg-green-500 dark:bg-green-400' },
   idle: { badge: 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400', dot: 'bg-yellow-500 dark:bg-yellow-400' },
+  break: { badge: 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300', dot: 'bg-slate-500 dark:bg-slate-400' },
   away: { badge: 'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400', dot: 'bg-orange-500 dark:bg-orange-400' },
   offline: { badge: 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400', dot: 'bg-gray-400 dark:bg-gray-500' },
 };
