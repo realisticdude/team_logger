@@ -29,8 +29,14 @@ const stopIfUnauthorized = (error) => {
   if (error?.response?.status === 401 && authToken) {
     console.log('Token rejected by server (401). Stopping screenshot service until next login.');
     stopScreenshotService();
-    authToken = null;
+    if (onUnauthorized) onUnauthorized();
   }
+};
+
+let onUnauthorized = null;
+// main.js uses this to update the timer state (button, tray) when the service stops itself.
+const setOnUnauthorized = (cb) => {
+  onUnauthorized = cb;
 };
 
 const sendHeartbeat = async () => {
@@ -41,7 +47,8 @@ const sendHeartbeat = async () => {
     const status = idleTime > IDLE_THRESHOLD_SECONDS ? 'idle' : 'active';
     
     console.log(`Sending heartbeat (status: ${status}, idle: ${idleTime}s)`);
-    await axios.post(`${BACKEND_URL}/api/activity/heartbeat`, { status }, {
+    // tracking: true marks this as a timer heartbeat (only these count as active time).
+    await axios.post(`${BACKEND_URL}/api/activity/heartbeat`, { status, tracking: true }, {
       headers: { 'Authorization': `Bearer ${authToken}` }
     });
   } catch (error) {
@@ -157,16 +164,30 @@ const stopScreenshotService = () => {
 
   scheduledTimeouts.forEach(t => clearTimeout(t));
   scheduledTimeouts = [];
-  
+  authToken = null; // any capture already in progress will not be followed by new ones
+
   console.log('Screenshot service stopped');
 };
 
-const setToken = (token) => {
-  authToken = token;
+// Presence only (no activity time): 'away' = app open with the timer stopped,
+// 'offline' = quitting or logged out. Resolves true on success; never throws.
+const sendPresence = async (token, status, timeoutMs = 10000) => {
+  if (!token) return false;
+  try {
+    await axios.post(`${BACKEND_URL}/api/activity/heartbeat`, { status, tracking: false }, {
+      headers: { 'Authorization': `Bearer ${token}` },
+      timeout: timeoutMs,
+    });
+    return true;
+  } catch (error) {
+    console.error(`Presence (${status}) failed:`, error.message);
+    return false;
+  }
 };
 
 module.exports = {
   startScreenshotService,
   stopScreenshotService,
-  setToken
+  setOnUnauthorized,
+  sendPresence
 };

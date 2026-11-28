@@ -1,5 +1,14 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  setToken: (token) => ipcRenderer.send('set-token', token),
+  // Work timer: tracking (heartbeats + screenshots) runs only between start and stop.
+  startTimer: () => ipcRenderer.invoke('timer:start'),
+  stopTimer: () => ipcRenderer.invoke('timer:stop'),
+  getTimerStatus: () => ipcRenderer.invoke('timer:status'),
+  // Called whenever the timer changes (also from the tray menu). Returns an unsubscribe function.
+  onTimerStatus: (callback) => {
+    const listener = (_event, status) => callback(status);
+    ipcRenderer.on('timer:status', listener);
+    return () => ipcRenderer.removeListener('timer:status', listener);
+  },
 });
